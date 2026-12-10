@@ -32,6 +32,18 @@
               </svg>
             </button>
           </div>
+          <button
+            type="button"
+            class="export-button"
+            :disabled="filteredItems.length === 0"
+            @click="exportCsv"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+              <path d="M10 3a1 1 0 011 1v7.586l2.293-2.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 011.414-1.414L9 11.586V4a1 1 0 011-1z" />
+              <path d="M4 15a1 1 0 011 1v1h10v-1a1 1 0 112 0v1a2 2 0 01-2 2H5a2 2 0 01-2-2v-1a1 1 0 011-1z" />
+            </svg>
+            {{ t('inventory.exportCsv') }}
+          </button>
         </div>
         <div class="table-container">
           <table>
@@ -88,6 +100,7 @@ import { ref, onMounted, watch, computed } from 'vue'
 import { api } from '../api'
 import { useFilters } from '../composables/useFilters'
 import { useI18n } from '../composables/useI18n'
+import { toCsv, downloadCsv } from '../utils/csv'
 import InventoryDetailModal from '../components/InventoryDetailModal.vue'
 
 export default {
@@ -201,6 +214,32 @@ export default {
       showItemModal.value = true
     }
 
+    // Export exactly the rows shown in the table (filteredItems), with the same column labels.
+    // Numbers are raw (not locale-formatted); total value is rounded to cents to drop float noise.
+    const exportCsv = () => {
+      if (filteredItems.value.length === 0) return
+      const headers = [
+        'sku', 'itemName', 'category', 'quantityOnHand', 'reorderPoint',
+        'unitCost', 'totalValue', 'location', 'status'
+      ].map((key) => t(`inventory.table.${key}`))
+      const rows = filteredItems.value.map((item) => [
+        item.sku,
+        translateProductName(item.name),
+        translateCategory(item.category),
+        item.quantity_on_hand,
+        item.reorder_point,
+        item.unit_cost,
+        Math.round(item.quantity_on_hand * item.unit_cost * 100) / 100,
+        translateWarehouse(item.location),
+        getStockStatus(item)
+      ])
+      // Local date (not toISOString, which is UTC and can be off by a day)
+      const now = new Date()
+      const pad = (n) => String(n).padStart(2, '0')
+      const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+      downloadCsv(`inventory-${stamp}.csv`, toCsv(headers, rows))
+    }
+
     onMounted(loadInventory)
 
     return {
@@ -216,6 +255,7 @@ export default {
       showItemModal,
       selectedItem,
       showItemDetail,
+      exportCsv,
       currencySymbol,
       translateProductName,
       translateWarehouse
@@ -302,6 +342,44 @@ export default {
 .clear-search svg {
   width: 18px;
   height: 18px;
+}
+
+.export-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background var(--transition-fast), border-color var(--transition-fast), box-shadow var(--transition-fast);
+}
+
+.export-button svg {
+  width: 16px;
+  height: 16px;
+}
+
+.export-button:hover:not(:disabled) {
+  background: var(--color-surface-muted);
+}
+
+.export-button:focus-visible {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: var(--focus-ring);
+}
+
+.export-button:disabled {
+  color: var(--color-text-subtle);
+  background: var(--color-surface-muted);
+  cursor: not-allowed;
 }
 
 .clickable-row {
