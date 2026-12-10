@@ -319,6 +319,32 @@ export default {
   },
 
   // Common
+  backlog: {
+    title: 'バックログ管理',
+    description: '在庫不足の追跡と解消',
+    loading: 'バックログを読み込み中...',
+    loadError: 'バックログの読み込みに失敗しました',
+    cardTitle: 'バックログ項目',
+    empty: 'バックログ項目はありません - すべての注文を出荷できます！',
+    unitsShort: '{count} 個不足',
+    days: '{count} 日',
+    stats: {
+      high: '優先度: 高',
+      medium: '優先度: 中',
+      low: '優先度: 低',
+      total: 'バックログ項目合計'
+    },
+    table: {
+      orderId: '注文ID',
+      sku: 'SKU',
+      itemName: '商品名',
+      quantityNeeded: '必要数量',
+      quantityAvailable: '利用可能数量',
+      shortage: '不足',
+      daysDelayed: '遅延日数',
+      priority: '優先度'
+    }
+  },
   reports: {
     title: 'パフォーマンスレポート',
     description: '四半期ごとの業績指標と月次トレンドを表示します',
@@ -363,6 +389,10 @@ export default {
 
   // Product Names
   productNames: {
+    'Oil Filter Cartridge': 'オイルフィルターカートリッジ',
+    'Electric Motor 5HP': '電動モーター 5HP',
+    'Pressure Relief Valve': '圧力リリーフバルブ',
+    'Industrial Widget Type A': '産業用ウィジェット タイプA',
     'Single Layer PCB Assembly': '単層PCB組立',
     'Dual Layer PCB Assembly': '二層PCB組立',
     'Multi Layer PCB Assembly': '多層PCB組立',
