@@ -1,42 +1,36 @@
 <template>
-  <div class="app">
-    <header class="top-nav">
-      <div class="nav-container">
-        <div class="logo">
-          <h1>{{ t('nav.companyName') }}</h1>
-          <span class="subtitle">{{ t('nav.subtitle') }}</span>
-        </div>
-        <nav class="nav-tabs">
-          <router-link to="/" :class="{ active: $route.path === '/' }">
-            {{ t('nav.overview') }}
-          </router-link>
-          <router-link to="/inventory" :class="{ active: $route.path === '/inventory' }">
-            {{ t('nav.inventory') }}
-          </router-link>
-          <router-link to="/orders" :class="{ active: $route.path === '/orders' }">
-            {{ t('nav.orders') }}
-          </router-link>
-          <router-link to="/spending" :class="{ active: $route.path === '/spending' }">
-            {{ t('nav.finance') }}
-          </router-link>
-          <router-link to="/demand" :class="{ active: $route.path === '/demand' }">
-            {{ t('nav.demandForecast') }}
-          </router-link>
-          <router-link to="/reports" :class="{ active: $route.path === '/reports' }">
-            Reports
-          </router-link>
-        </nav>
-        <LanguageSwitcher />
-        <ProfileMenu
-          @show-profile-details="showProfileDetails = true"
-          @show-tasks="showTasks = true"
-        />
-      </div>
-    </header>
-    <FilterBar />
-    <main class="main-content">
-      <router-view />
-    </main>
+  <div
+    class="app-shell"
+    :class="[`tier-${viewportTier}`, { 'is-collapsed': viewportTier === 'desktop' && railed }]"
+  >
+    <AppSidebar
+      :mode="viewportTier"
+      :railed="railed"
+      :overlay-open="overlayOpen"
+      @toggle-collapse="toggleCollapse"
+      @close="closeNav"
+      @show-profile-details="showProfileDetails = true"
+      @show-tasks="showTasks = true"
+    />
+    <div class="app-main">
+      <header class="content-topbar">
+        <button
+          class="menu-button"
+          type="button"
+          :aria-label="t('nav.openMenu')"
+          @click="mobileNavOpen = true"
+        >
+          <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+            <path d="M3.5 5.5h13M3.5 10h13M3.5 14.5h13" />
+          </svg>
+        </button>
+        <h1 class="topbar-title">{{ currentPageTitle }}</h1>
+        <FilterBar />
+      </header>
+      <main class="main-content">
+        <router-view />
+      </main>
+    </div>
 
     <ProfileDetailsModal
       :is-open="showProfileDetails"
@@ -55,7 +49,8 @@
 </template>
 
 <script>
-import { ref, onMounted, computed } from 'vue'
+import { ref, onMounted, onUnmounted, computed, watch } from 'vue'
+import { useRoute } from 'vue-router'
 import { api } from './api'
 import { useAuth } from './composables/useAuth'
 import { useI18n } from './composables/useI18n'
@@ -63,7 +58,8 @@ import FilterBar from './components/FilterBar.vue'
 import ProfileMenu from './components/ProfileMenu.vue'
 import ProfileDetailsModal from './components/ProfileDetailsModal.vue'
 import TasksModal from './components/TasksModal.vue'
-import LanguageSwitcher from './components/LanguageSwitcher.vue'
+import AppSidebar from './components/AppSidebar.vue'
+import { navItems } from './navItems'
 
 export default {
   name: 'App',
@@ -72,7 +68,7 @@ export default {
     ProfileMenu,
     ProfileDetailsModal,
     TasksModal,
-    LanguageSwitcher
+    AppSidebar
   },
   setup() {
     const { currentUser } = useAuth()
@@ -80,6 +76,95 @@ export default {
     const showProfileDetails = ref(false)
     const showTasks = ref(false)
     const apiTasks = ref([])
+    const route = useRoute()
+
+    // Collapsed state (desktop only) is persisted so the user's preferred sidebar width
+    // survives reloads. localStorage can throw (private mode), so guard it.
+    const readCollapsed = () => {
+      try {
+        return localStorage.getItem('sidebar-collapsed') === 'true'
+      } catch {
+        return false
+      }
+    }
+    const sidebarCollapsed = ref(readCollapsed())
+
+    // Three layout tiers, derived from two media queries:
+    //   desktop >= 1280px: full sidebar or rail, user preference persisted
+    //   tablet  768-1279px: always a 72px rail; expanding overlays the content
+    //   phone   < 768px: off-canvas drawer opened by the hamburger
+    const DESKTOP_QUERY = '(min-width: 1280px)'
+    const TABLET_QUERY = '(min-width: 768px)'
+    const computeTier = () => {
+      if (window.matchMedia(DESKTOP_QUERY).matches) return 'desktop'
+      if (window.matchMedia(TABLET_QUERY).matches) return 'tablet'
+      return 'phone'
+    }
+    // Computed synchronously so the first paint already has the right layout
+    const viewportTier = ref(computeTier())
+
+    // Temporary tablet state: deliberately NOT persisted. The tablet rail is a
+    // space-saving default for the viewport, not a user preference, and writing
+    // it would overwrite the desktop choice (or make desktop open collapsed).
+    const tabletExpanded = ref(false)
+    const mobileNavOpen = ref(false)
+
+    // Effective rail state: desktop follows the saved preference, tablet is a
+    // rail unless temporarily expanded; the phone drawer is never a rail.
+    const railed = computed(() => {
+      if (viewportTier.value === 'desktop') return sidebarCollapsed.value
+      if (viewportTier.value === 'tablet') return !tabletExpanded.value
+      return false
+    })
+    // Phone drawer and tablet overlay share one "temporary nav open" concept
+    const overlayOpen = computed(() =>
+      viewportTier.value === 'phone' ? mobileNavOpen.value : tabletExpanded.value
+    )
+
+    const toggleCollapse = () => {
+      if (viewportTier.value === 'tablet') {
+        tabletExpanded.value = !tabletExpanded.value
+        return
+      }
+      sidebarCollapsed.value = !sidebarCollapsed.value
+      try {
+        localStorage.setItem('sidebar-collapsed', String(sidebarCollapsed.value))
+      } catch {
+        // Persistence is best-effort; the toggle still works for this session
+      }
+    }
+    const closeNav = () => {
+      mobileNavOpen.value = false
+      tabletExpanded.value = false
+    }
+
+    // Always closed again after navigating
+    watch(() => route.path, closeNav)
+    // Temporary open states only make sense inside the tier that created them;
+    // reset on any tier change so no overlay/backdrop leaks into another layout.
+    watch(viewportTier, closeNav)
+
+    // Listeners are added on mount and removed on unmount so the matchMedia
+    // objects don't keep a dead component alive (e.g. during HMR).
+    let queries = []
+    const onTierChange = () => {
+      viewportTier.value = computeTier()
+    }
+    onMounted(() => {
+      queries = [window.matchMedia(DESKTOP_QUERY), window.matchMedia(TABLET_QUERY)]
+      queries.forEach(q => q.addEventListener('change', onTierChange))
+      onTierChange()
+    })
+    onUnmounted(() => {
+      queries.forEach(q => q.removeEventListener('change', onTierChange))
+      queries = []
+    })
+
+    // Page title comes from the same list the sidebar renders
+    const currentPageTitle = computed(() => {
+      const item = navItems.find(i => i.to === route.path)
+      return item ? t(item.labelKey) : ''
+    })
 
     // Merge mock tasks from currentUser with API tasks
     const tasks = computed(() => {
@@ -150,6 +235,13 @@ export default {
 
     return {
       t,
+      viewportTier,
+      railed,
+      overlayOpen,
+      toggleCollapse,
+      closeNav,
+      mobileNavOpen,
+      currentPageTitle,
       showProfileDetails,
       showTasks,
       tasks,
@@ -161,7 +253,69 @@ export default {
 }
 </script>
 
+
 <style>
+:root {
+  /* Surfaces and text (slate palette from CLAUDE.md) */
+  --color-bg: #f8fafc;            /* app background behind cards */
+  --color-surface: #ffffff;       /* cards, sidebar, top bar */
+  --color-surface-muted: #f1f5f9; /* hover rows, table header, input bg */
+  --color-border: #e2e8f0;
+  --color-border-strong: #cbd5e1;
+  --color-text: #0f172a;
+  --color-text-muted: #64748b;
+  --color-text-subtle: #94a3b8;
+
+  /* Accent */
+  --color-accent: #2563eb;
+  --color-accent-hover: #1d4ed8;
+  --color-accent-soft: #eff6ff;   /* active nav item, selected states */
+
+  /* Status (green / blue / yellow / red) */
+  --color-success: #059669;  --color-success-soft: #ecfdf5;
+  --color-info: #2563eb;     --color-info-soft: #eff6ff;
+  --color-warning: #b45309;  --color-warning-soft: #fffbeb;
+  --color-danger: #dc2626;   --color-danger-soft: #fef2f2;
+
+  /* Spacing: 4px base */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 20px;
+  --space-6: 24px;
+  --space-7: 32px;
+  --space-8: 48px;
+
+  /* Radius */
+  --radius-sm: 6px;   /* inputs, badges, small buttons */
+  --radius-md: 8px;   /* nav items, buttons */
+  --radius-lg: 12px;  /* cards, modals */
+  --radius-full: 999px;
+
+  /* Elevation */
+  --shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-md: 0 4px 12px rgba(15, 23, 42, 0.08);
+
+  /* Type scale */
+  --font-size-xs: 0.75rem;    /* 12px: labels, table headers, badges */
+  --font-size-sm: 0.875rem;   /* 14px: body, table cells, nav items */
+  --font-size-md: 1rem;       /* 16px: card titles */
+  --font-size-lg: 1.25rem;    /* 20px: top bar page title */
+  --font-size-xl: 1.5rem;     /* 24px: page header h2 */
+  --font-size-2xl: 1.875rem;  /* 30px: KPI values */
+
+  /* Layout */
+  --sidebar-width: 240px;
+  --sidebar-width-collapsed: 72px;
+  --topbar-height: 64px;
+  --content-max-width: 1440px;
+
+  /* Interaction */
+  --focus-ring: 0 0 0 3px rgba(37, 99, 235, 0.35);
+  --transition-fast: 150ms ease;
+}
+
 * {
   margin: 0;
   padding: 0;
@@ -170,203 +324,234 @@ export default {
 
 body {
   font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
-  background: #f8fafc;
-  color: #1e293b;
+  font-size: var(--font-size-sm);
+  background: var(--color-bg);
+  color: var(--color-text);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
 
-.app {
+/* ---------- App shell ---------- */
+.app-shell {
+  display: grid;
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
+  min-height: 100vh;
+  background: var(--color-bg);
+  transition: grid-template-columns var(--transition-fast);
+}
+
+/* Rail width: desktop when the saved preference is collapsed, and always on
+   tablet. The tablet overlay is position: fixed, so it never changes this
+   column and the content does not reflow when it opens. */
+.app-shell.is-collapsed,
+.app-shell.tier-tablet {
+  grid-template-columns: var(--sidebar-width-collapsed) minmax(0, 1fr);
+}
+
+/* While the tablet overlay is open the sidebar leaves the grid flow (fixed);
+   pin the content to column 2 so it doesn't auto-place into the rail column */
+.app-shell.tier-tablet .app-main {
+  grid-column: 2;
+}
+
+/* Phone: single column; the drawer is fixed and out of flow */
+.app-shell.tier-phone {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/* min-width: 0 lets this grid item shrink below its content width, so wide
+   tables scroll inside .table-container instead of stretching the whole layout */
+.app-main {
+  min-width: 0;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
 }
 
-.top-nav {
-  background: #ffffff;
-  border-bottom: 1px solid #e2e8f0;
-  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.05);
+.content-topbar {
   position: sticky;
   top: 0;
-  z-index: 100;
-}
-
-.nav-container {
-  max-width: 1600px;
-  margin: 0 auto;
+  z-index: 50;
   display: flex;
   align-items: center;
-  padding: 0 2rem;
-  height: 70px;
+  gap: var(--space-4);
+  flex-wrap: wrap;
+  min-height: var(--topbar-height);
+  padding: var(--space-3) var(--space-7);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
 }
 
-.nav-container > .nav-tabs {
-  margin-left: auto;
-  margin-right: 1rem;
-}
-
-.nav-container > .language-switcher {
-  margin-right: 1rem;
-}
-
-.logo {
-  display: flex;
-  align-items: baseline;
-  gap: 0.75rem;
-}
-
-.logo h1 {
-  font-size: 1.375rem;
+.topbar-title {
+  font-size: var(--font-size-lg);
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text);
   letter-spacing: -0.025em;
+  white-space: nowrap;
 }
 
-.subtitle {
-  font-size: 0.813rem;
-  color: #64748b;
-  font-weight: 400;
-  padding-left: 0.75rem;
-  border-left: 1px solid #e2e8f0;
+.menu-button {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  cursor: pointer;
+  transition: background var(--transition-fast), color var(--transition-fast);
 }
 
-.nav-tabs {
-  display: flex;
-  gap: 0.25rem;
+.menu-button:hover {
+  background: var(--color-surface-muted);
+  color: var(--color-text);
 }
 
-.nav-tabs a {
-  padding: 0.625rem 1.25rem;
-  color: #64748b;
-  text-decoration: none;
-  font-weight: 500;
-  font-size: 0.938rem;
-  border-radius: 6px;
-  transition: all 0.2s ease;
-  position: relative;
-}
-
-.nav-tabs a:hover {
-  color: #0f172a;
-  background: #f1f5f9;
-}
-
-.nav-tabs a.active {
-  color: #2563eb;
-  background: #eff6ff;
-}
-
-.nav-tabs a.active::after {
-  content: '';
-  position: absolute;
-  bottom: -1px;
-  left: 0;
-  right: 0;
-  height: 2px;
-  background: #2563eb;
+.menu-button:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
 }
 
 .main-content {
   flex: 1;
-  max-width: 1600px;
   width: 100%;
+  max-width: var(--content-max-width);
   margin: 0 auto;
-  padding: 1.5rem 2rem;
+  padding: var(--space-7);
 }
 
+/* Hamburger only exists on phones, where the sidebar is an off-canvas drawer */
+.app-shell.tier-phone .menu-button {
+  display: inline-flex;
+}
+
+/* Tighter gutters below desktop, where the rail already takes 72px */
+@media (max-width: 1279px) {
+  .content-topbar {
+    padding: var(--space-3) var(--space-6);
+  }
+
+  .main-content {
+    padding: var(--space-6);
+  }
+}
+
+@media (max-width: 639px) {
+  /* Title + wrapped filters make the bar ~190px tall on phones; keeping it
+     sticky would cover ~23% of the screen, so it scrolls away with the page.
+     The hamburger sits at the top of the page, so it is reachable by scrolling up. */
+  .content-topbar {
+    position: static;
+    padding: var(--space-3) var(--space-4);
+    gap: var(--space-3);
+  }
+
+  .main-content {
+    padding: var(--space-4);
+  }
+}
+
+/* ---------- Page header ---------- */
 .page-header {
-  margin-bottom: 1.5rem;
+  margin-bottom: var(--space-6);
 }
 
 .page-header h2 {
-  font-size: 1.875rem;
+  font-size: var(--font-size-xl);
   font-weight: 700;
-  color: #0f172a;
-  margin-bottom: 0.375rem;
+  color: var(--color-text);
+  margin-bottom: var(--space-1);
   letter-spacing: -0.025em;
 }
 
 .page-header p {
-  color: #64748b;
-  font-size: 0.938rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
+/* ---------- Stats ---------- */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
-  gap: 1.25rem;
-  margin-bottom: 1.5rem;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-6);
+  margin-bottom: var(--space-6);
 }
 
 .stat-card {
-  background: white;
-  padding: 1.25rem;
-  border-radius: 10px;
-  border: 1px solid #e2e8f0;
-  transition: all 0.2s ease;
+  background: var(--color-surface);
+  padding: var(--space-6);
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+  transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
 .stat-card:hover {
-  border-color: #cbd5e1;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.06);
+  border-color: var(--color-border-strong);
+  box-shadow: var(--shadow-md);
 }
 
 .stat-label {
-  color: #64748b;
-  font-size: 0.875rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: 0.625rem;
+  letter-spacing: 0.05em;
+  margin-bottom: var(--space-2);
 }
 
 .stat-value {
-  font-size: 2.25rem;
+  font-size: var(--font-size-2xl);
   font-weight: 700;
-  color: #0f172a;
+  color: var(--color-text);
   letter-spacing: -0.025em;
 }
 
 .stat-card.warning .stat-value {
-  color: #ea580c;
+  color: var(--color-warning);
 }
 
 .stat-card.success .stat-value {
-  color: #059669;
+  color: var(--color-success);
 }
 
 .stat-card.danger .stat-value {
-  color: #dc2626;
+  color: var(--color-danger);
 }
 
 .stat-card.info .stat-value {
-  color: #2563eb;
+  color: var(--color-info);
 }
 
+/* ---------- Cards ---------- */
 .card {
-  background: white;
-  border-radius: 10px;
-  padding: 1.25rem;
-  border: 1px solid #e2e8f0;
-  margin-bottom: 1.25rem;
+  background: var(--color-surface);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+  margin-bottom: var(--space-6);
 }
 
 .card-header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 1rem;
-  padding-bottom: 0.875rem;
-  border-bottom: 1px solid #e2e8f0;
+  gap: var(--space-4);
+  margin-bottom: var(--space-4);
+  padding-bottom: var(--space-4);
+  border-bottom: 1px solid var(--color-border);
 }
 
 .card-title {
-  font-size: 1.125rem;
-  font-weight: 700;
-  color: #0f172a;
-  letter-spacing: -0.025em;
+  font-size: var(--font-size-md);
+  font-weight: 600;
+  color: var(--color-text);
+  letter-spacing: -0.01em;
 }
 
+/* ---------- Tables ---------- */
 .table-container {
   overflow-x: auto;
 }
@@ -377,110 +562,93 @@ table {
 }
 
 thead {
-  background: #f8fafc;
-  border-top: 1px solid #e2e8f0;
-  border-bottom: 1px solid #e2e8f0;
+  background: var(--color-surface-muted);
+  border-top: 1px solid var(--color-border);
+  border-bottom: 1px solid var(--color-border);
 }
 
 th {
   text-align: left;
-  padding: 0.5rem 0.75rem;
+  padding: var(--space-3) var(--space-4);
   font-weight: 600;
-  color: #475569;
-  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  font-size: var(--font-size-xs);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
 td {
-  padding: 0.5rem 0.75rem;
-  border-top: 1px solid #f1f5f9;
-  color: #334155;
-  font-size: 0.875rem;
+  padding: var(--space-3) var(--space-4);
+  border-top: 1px solid var(--color-surface-muted);
+  color: var(--color-text);
+  font-size: var(--font-size-sm);
 }
 
 tbody tr {
-  transition: background-color 0.15s ease;
+  transition: background-color var(--transition-fast);
 }
 
 tbody tr:hover {
-  background: #f8fafc;
+  background: var(--color-surface-muted);
 }
 
+/* ---------- Badges ---------- */
 .badge {
   display: inline-block;
-  padding: 0.313rem 0.75rem;
-  border-radius: 6px;
-  font-size: 0.75rem;
+  padding: 2px var(--space-2);
+  border-radius: var(--radius-full);
+  font-size: var(--font-size-xs);
   font-weight: 600;
   text-transform: uppercase;
   letter-spacing: 0.025em;
+  white-space: nowrap;
 }
 
-.badge.success {
-  background: #d1fae5;
-  color: #065f46;
-}
-
-.badge.warning {
-  background: #fed7aa;
-  color: #92400e;
-}
-
-.badge.danger {
-  background: #fecaca;
-  color: #991b1b;
-}
-
-.badge.info {
-  background: #dbeafe;
-  color: #1e40af;
-}
-
+.badge.success,
 .badge.increasing {
-  background: #d1fae5;
-  color: #065f46;
+  background: var(--color-success-soft);
+  color: var(--color-success);
 }
 
-.badge.decreasing {
-  background: #fecaca;
-  color: #991b1b;
+.badge.warning,
+.badge.medium {
+  background: var(--color-warning-soft);
+  color: var(--color-warning);
+}
+
+.badge.danger,
+.badge.decreasing,
+.badge.high {
+  background: var(--color-danger-soft);
+  color: var(--color-danger);
+}
+
+.badge.info,
+.badge.low {
+  background: var(--color-info-soft);
+  color: var(--color-info);
 }
 
 .badge.stable {
-  background: #e0e7ff;
-  color: #3730a3;
+  background: var(--color-surface-muted);
+  color: var(--color-text-muted);
 }
 
-.badge.high {
-  background: #fecaca;
-  color: #991b1b;
-}
-
-.badge.medium {
-  background: #fed7aa;
-  color: #92400e;
-}
-
-.badge.low {
-  background: #dbeafe;
-  color: #1e40af;
-}
-
+/* ---------- States ---------- */
 .loading {
   text-align: center;
-  padding: 3rem;
-  color: #64748b;
-  font-size: 0.938rem;
+  padding: var(--space-8);
+  color: var(--color-text-muted);
+  font-size: var(--font-size-sm);
 }
 
 .error {
-  background: #fef2f2;
-  border: 1px solid #fecaca;
-  color: #991b1b;
-  padding: 1rem;
-  border-radius: 8px;
-  margin: 1rem 0;
-  font-size: 0.938rem;
+  background: var(--color-danger-soft);
+  border: 1px solid rgba(220, 38, 38, 0.25);
+  color: var(--color-danger);
+  padding: var(--space-4);
+  border-radius: var(--radius-md);
+  margin: var(--space-4) 0;
+  font-size: var(--font-size-sm);
 }
 </style>

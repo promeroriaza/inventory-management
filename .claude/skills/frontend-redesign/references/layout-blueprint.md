@@ -37,7 +37,7 @@
   <div class="app-main">
     <header class="content-topbar">
       <button class="menu-button" :aria-label="t('nav.openMenu')" @click="mobileNavOpen = true">
-        <!-- inline SVG hamburger; only visible below 1024px -->
+        <!-- inline SVG hamburger; only visible below 768px -->
       </button>
       <h1 class="topbar-title">{{ currentPageTitle }}</h1>
       <FilterBar />
@@ -129,14 +129,15 @@ Icons should be 20x20 inline SVG line icons with `stroke="currentColor"`, `strok
 
 | Width | Behavior |
 |---|---|
-| >= 1024px | Sidebar is in the grid column. Collapse toggle visible. Hamburger hidden. |
-| < 1024px | `.app-shell` becomes one column. The sidebar is `position: fixed`, `width: var(--sidebar-width)`, and off-canvas (`transform: translateX(-100%)`). `.mobile-open` slides it in over a semi-transparent backdrop. The hamburger shows in the top bar. The collapse toggle is hidden and the collapsed state is ignored. |
+| >= 1280px (desktop) | Sidebar is in the grid column, expanded by default. The collapse toggle switches between 240px and the 72px rail, and the choice is saved in `localStorage`. Hamburger hidden. |
+| 768–1279px (tablet) | Always shows the 72px icons-only rail in the grid column, whatever the saved preference. The toggle opens the full 240px sidebar as an **overlay** above the content (fixed position, `--shadow-md`, light backdrop), so the content does not reflow. The overlay closes on route change, backdrop click, Escape, or when the viewport leaves this tier. This expanded state is temporary and is never saved. Hamburger hidden. |
+| < 768px (phone) | `.app-shell` becomes one column. The sidebar is `position: fixed`, `width: var(--sidebar-width)`, and off-canvas (`transform: translateX(-100%)`). `.mobile-open` slides it in over a semi-transparent backdrop. The hamburger shows in the top bar. The collapse toggle is hidden. |
 | < 640px | `.main-content` and `.content-topbar` padding drops to `--space-4`. `FilterBar` wraps to full width below the title. |
 
-Add comments that explain why the collapsed state is ignored below 1024px and why `min-width: 0` is set on `.app-main`.
+Track the tier with a reactive `viewportTier` (`'desktop' | 'tablet' | 'phone'`) built from two `matchMedia` queries, `(min-width: 1280px)` and `(min-width: 768px)`. Add their listeners in `onMounted` and remove them in `onUnmounted`. Drive the rail styling from a class rather than from a media query only, so desktop-collapsed and tablet use the same rail CSS. Add comments that explain why the tablet overlay is not saved, why it overlays instead of reflowing, and why `min-width: 0` is set on `.app-main`.
 
 ## Accessibility
 - The sidebar is an `<aside>` containing a `<nav aria-label>`. Every icon-only button has a translated `aria-label`.
-- Pressing Escape closes the mobile drawer.
+- Pressing Escape closes the mobile drawer and the tablet overlay.
 - Every interactive element shows `:focus-visible { box-shadow: var(--focus-ring); outline: none; }`.
 - Text contrast is at least 4.5:1. `--color-text-muted` on white passes; `--color-text-subtle` should only be used for decorative text.

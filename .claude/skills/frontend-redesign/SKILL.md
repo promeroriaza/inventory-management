@@ -64,7 +64,7 @@ Before you plan, check the current state again. The files may have changed since
   - inline SVG icons
   - the active state
   - collapse to an icon rail, saved in `localStorage`
-  - an off-canvas drawer below 1024px
+  - three viewport tiers: expanded by default at 1280px and above (toggle saved), an icons-only rail at 768–1279px that expands as a temporary overlay, and an off-canvas drawer below 768px
 - Rework `App.vue` into the `.app-shell` grid from the blueprint:
   - Remove `.top-nav`, `.nav-container`, `.nav-tabs` and their styles.
   - Move `LanguageSwitcher` and `ProfileMenu` into the sidebar footer.
